@@ -370,9 +370,13 @@ public final class THEOplayerLensAdapter: LensPlayerAdapter {
 /// A THEOlive channel alone says nothing: it can be regular HLS, LL-HLS or HESP.
 private let lowLatencyTypes: Set<String> = ["application/vnd.theo.hesp+json", "application/millicast"]
 
+/// The largest target latency, in seconds, that still counts as low latency.
+private let lowLatencyMaxTargetOffset: TimeInterval = 6
+
 func isLowLatency(_ source: TypedSource?) -> Bool {
     guard let source else { return false }
-    return source.latencyConfiguration != nil || lowLatencyTypes.contains(source.type.lowercased())
+    if let targetOffset = source.latencyConfiguration?.targetOffset, targetOffset <= lowLatencyMaxTargetOffset { return true }
+    return lowLatencyTypes.contains(source.type.lowercased())
 }
 
 private func mediaTrack(_ track: MediaTrack, kind: LensTrackKind, hls: Bool) -> LensTrack {

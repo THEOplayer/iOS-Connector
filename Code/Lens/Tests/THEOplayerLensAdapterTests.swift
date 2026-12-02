@@ -307,11 +307,13 @@ final class THEOplayerLensAdapterTests: XCTestCase {
         XCTAssertEqual(recorder.sources.map(\.source?.url), [nil])
     }
 
-    func testLowLatencyNeedsALatencyConfigurationOrALowLatencyType() {
+    func testLowLatencyNeedsATargetLatencyOfAtMostSixSecondsOrALowLatencyType() {
         func source(_ type: String, latency: SourceLatencyConfiguration? = nil) -> TypedSource {
             TypedSource(src: hlsUrl, type: type, latencyConfiguration: latency)
         }
         XCTAssertTrue(isLowLatency(source("application/x-mpegurl", latency: SourceLatencyConfiguration(targetOffset: 3))))
+        XCTAssertTrue(isLowLatency(source("application/x-mpegurl", latency: SourceLatencyConfiguration(targetOffset: 6))))
+        XCTAssertFalse(isLowLatency(source("application/x-mpegurl", latency: SourceLatencyConfiguration(targetOffset: 10))))
         XCTAssertTrue(isLowLatency(source("application/vnd.theo.hesp+json")))
         XCTAssertTrue(isLowLatency(source("application/millicast")))
         XCTAssertFalse(isLowLatency(source("application/vnd.theo.live+channel")))
