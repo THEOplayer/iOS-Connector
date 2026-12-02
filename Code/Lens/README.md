@@ -16,7 +16,9 @@ Then select the `THEOplayerConnectorLens` product. To call the Lens SDK from you
 
 ## Usage
 
-Create one connector per player, on the main queue:
+Create one connector per player, on the main queue, before setting a source, and keep it for the player's lifetime.
+Lens keeps a session open after `ended` until the next source or the player's destroy, so a connector created and
+destroyed for each playback misses the session's last report:
 
 ```swift
 import THEOplayerConnectorLens
