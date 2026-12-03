@@ -24,11 +24,13 @@ jobs:
         THEOplayerConnectorNielsen
         THEOplayerConnectorSideloadedSubtitle
         THEOplayerConnectorUplynk
+        THEOplayerConnectorLens
       # Test schemes to run
       TEST_SCHEMES: >-
         THEOplayerConnectorConvivaTests
         THEOplayerConnectorSideloadedSubtitleTests
         THEOplayerConnectorUplynkTests
+        THEOplayerConnectorLensTests
 
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
