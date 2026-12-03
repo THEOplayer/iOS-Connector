@@ -2,13 +2,14 @@ name: Bump and release
 run-name: >-
   ${{ (inputs.version == '' && 'Not bumping version') || format('Bumping version to {0}', inputs.version) }}
   and ${{ (inputs.dryRun == true && 'validating') || 'releasing' }}
-  [${{ format('{0}{1}{2}{3}{4}{5}',
+  [${{ format('{0}{1}{2}{3}{4}{5}{6}',
   inputs.utilities && 'Utilities' || '',
   inputs.comscore && (inputs.utilities && ', Comscore' || 'Comscore') || '',
   inputs.conviva && ((inputs.utilities || inputs.comscore) && ', Conviva' || 'Conviva') || '',
   inputs.nielsen && ((inputs.utilities || inputs.comscore || inputs.conviva) && ', Nielsen' || 'Nielsen') || '',
   inputs.sideloadedSubtitle && ((inputs.utilities || inputs.comscore || inputs.conviva || inputs.nielsen) && ', SideloadedSubtitle' || 'SideloadedSubtitle') || '',
-  inputs.uplynk && ((inputs.utilities || inputs.comscore || inputs.conviva || inputs.nielsen || inputs.sideloadedSubtitle) && ', Uplynk' || 'Uplynk') || '') }}] on the self hosted spec repo
+  inputs.uplynk && ((inputs.utilities || inputs.comscore || inputs.conviva || inputs.nielsen || inputs.sideloadedSubtitle) && ', Uplynk' || 'Uplynk') || '',
+  inputs.lens && ((inputs.utilities || inputs.comscore || inputs.conviva || inputs.nielsen || inputs.sideloadedSubtitle || inputs.uplynk) && ', Lens' || 'Lens') || '') }}] on the self hosted spec repo
 on:
   workflow_dispatch:
     inputs:
@@ -51,6 +52,11 @@ on:
         required: false
         default: false
         type: boolean
+      lens:
+        description: 'Lens'
+        required: false
+        default: false
+        type: boolean
 jobs:
   Bump-And-Release:
     runs-on: macos-26
@@ -63,7 +69,7 @@ jobs:
         run: |
           prefix="THEOplayer-Connector"
           connectors=()
-          # Conviva and Nielsen need the new Utilities, which a dry run doesn't publish
+          # Conviva, Nielsen and Lens need the new Utilities, which a dry run doesn't publish
           skipUtilitiesDependents=false
           if [[ "${{ inputs.dryRun }}" == "true" && "${{ inputs.utilities }}" == "true" ]]; then
             skipUtilitiesDependents=true
@@ -74,8 +80,9 @@ jobs:
           [[ "${{ inputs.nielsen }}" == "true" && $skipUtilitiesDependents == false ]] && connectors+=("$prefix-Nielsen.podspec")
           [[ "${{ inputs.sideloadedSubtitle }}" == "true" ]] && connectors+=("$prefix-SideloadedSubtitle.podspec")
           [[ "${{ inputs.uplynk }}" == "true" ]] && connectors+=("$prefix-Uplynk.podspec")
-          if [[ $skipUtilitiesDependents == true && ( "${{ inputs.conviva }}" == "true" || "${{ inputs.nielsen }}" == "true" ) ]]; then
-            echo "::notice::Dry run with Utilities: skipping Conviva and Nielsen (new Utilities version is not published)."
+          [[ "${{ inputs.lens }}" == "true" && $skipUtilitiesDependents == false ]] && connectors+=("$prefix-Lens.podspec")
+          if [[ $skipUtilitiesDependents == true && ( "${{ inputs.conviva }}" == "true" || "${{ inputs.nielsen }}" == "true" || "${{ inputs.lens }}" == "true" ) ]]; then
+            echo "::notice::Dry run with Utilities: skipping Conviva, Nielsen and Lens (new Utilities version is not published)."
           fi
           if [[ ${#connectors[@]} -eq 0 ]]; then
             echo "::error::Select at least one connector."
@@ -143,6 +150,9 @@ jobs:
             if [[ $connector == *Nielsen.podspec ]]; then
               sources+=",https://github.com/NielsenDigitalSDK/nielsenappsdk-ios-specs-dynamic.git"
               options+=(--skip-import-validation)
+            fi
+            if [[ $connector == *Lens.podspec ]]; then
+              sources+=",https://github.com/Dolby-OptiView/cocoapods-specs.git"
             fi
             if [[ "${{ inputs.dryRun }}" == "true" ]]; then
               branch=$(git rev-parse --abbrev-ref HEAD)

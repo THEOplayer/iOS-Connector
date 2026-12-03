@@ -4,7 +4,9 @@ THEOplayer-Connector-Lens reports a THEOplayer to the [OptiView Lens SDK](https:
 
 ## Installation
 
-This connector is distributed with Swift Package Manager. It requires the THEOplayer iOS SDK 11.16.0 or later, the Lens SDK 0.7, and Xcode 26.2 or later.
+This connector is distributed with Swift Package Manager and CocoaPods. It requires the THEOplayer iOS SDK 11.16.0 or later, the Lens SDK 0.7, and Xcode 26.2 or later.
+
+### Swift Package Manager
 
 In Xcode, go to **File > Add Package Dependencies...** and add:
 
@@ -13,6 +15,22 @@ https://github.com/THEOplayer/iOS-Connector
 ```
 
 Then select the `THEOplayerConnectorLens` product. To call the Lens SDK from your app, for example to configure it or to report events of your own, also add `https://github.com/Dolby-OptiView/optiview-lens-sdk-swift` and select its `LensSDK` product. The Lens SDK is a prebuilt dynamic framework: the connector links it, and your app embeds it once, which Xcode does for an app target, so every Lens-based SDK in the app shares that copy.
+
+### CocoaPods
+
+The Lens SDK pod, `OptiViewLensSDK`, is published in the [OptiView spec repository](https://github.com/Dolby-OptiView/cocoapods-specs). Add it as a source next to the OptiView Player one:
+
+```ruby
+source 'https://github.com/THEOplayer/cocoapods-specs.git'
+source 'https://github.com/Dolby-OptiView/cocoapods-specs.git'
+source 'https://cdn.cocoapods.org/'
+
+target 'MyApp' do
+  pod 'THEOplayer-Connector-Lens'
+end
+```
+
+The pod brings `OptiViewLensSDK`, whose module is `LensSDK`.
 
 ## Usage
 
