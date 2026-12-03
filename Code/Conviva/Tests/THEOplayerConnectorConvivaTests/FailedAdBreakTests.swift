@@ -116,6 +116,7 @@ final class FailedAdBreakTests: XCTestCase {
             XCTAssertEqual(analytics.ad.adInfos.count, 1, "Start time: \(startTime)")
             XCTAssertEqual(analytics.ad.adInfos.first?["c3.ad.technology"] as? String, "Server Guided")
             XCTAssertEqual(analytics.ad.adInfos.first?["c3.ad.position"] as? String, expectedPosition, "Start time: \(startTime)")
+            XCTAssertEqual(analytics.ad.adFailed.first?.adInfo?["c3.ad.position"] as? String, expectedPosition, "Start time: \(startTime)")
             withExtendedLifetime((endpoints, storage)) {}
         }
     }
