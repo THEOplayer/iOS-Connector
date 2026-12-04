@@ -15,6 +15,7 @@ public class ConvivaConnector {
     private let playerHandler: PlayerHandler
     private let adEventForwarder: AdEventForwarder
     private let adHandler: AdHandler
+    private let liveHandler: LiveHandler
     
 #if canImport(THEOplayerTHEOliveIntegration)
     private let theoliveForwarder: THEOliveEventForwarder
@@ -45,6 +46,8 @@ public class ConvivaConnector {
         // Player level handling
         self.playerHandler = PlayerHandler(endpoints: self.endPoints, storage: self.storage, convivaMetadata: convivaMetadata)
         self.playerEventForwarder = PlayerEventForwarder(player: player, handler: self.playerHandler)
+        self.liveHandler = LiveHandler(player: player, endpoints: self.endPoints)
+        self.playerHandler.sessionDelegate = self.liveHandler
         
         // Ad level handling
         self.adHandler = AdHandler(endpoints: self.endPoints, storage: self.storage)
