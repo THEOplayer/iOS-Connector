@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Conviva
+  - Added reporting of the `LIVE_LATENCY` and `IS_AT_LIVE_EDGE` playback metrics for live streams. This requires ConvivaSDK 4.4.1 or newer.
+
 ### Fixed
 
 - SideloadedSubtitle
