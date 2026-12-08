@@ -1,7 +1,7 @@
 import LensSDK
 import XCTest
 @testable import THEOplayerConnectorLens
-@_spi(Core) import THEOplayerSDK
+import THEOplayerSDK
 
 @MainActor
 final class THEOplayerLensAdapterTests: XCTestCase {

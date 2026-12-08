@@ -4,7 +4,7 @@ THEOplayer-Connector-Lens reports a THEOplayer to the [OptiView Lens SDK](https:
 
 ## Installation
 
-This connector is distributed with Swift Package Manager and CocoaPods. It requires the THEOplayer iOS SDK 11.16.0 or later, the Lens SDK 1.0 or later, and Xcode 26.2 or later.
+This connector is distributed with Swift Package Manager and CocoaPods. It requires the THEOplayer iOS SDK 11.17.1 or later, the Lens SDK 1.0 or later, and Xcode 26.2 or later.
 
 ### Swift Package Manager
 

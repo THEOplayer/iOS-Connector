@@ -19,8 +19,8 @@ Pod::Spec.new do |s|
 
   s.static_framework = true
   s.swift_versions = ['5.10']
-  # player.cmcd is new in 11.16.0.
-  s.dependency 'THEOplayerSDK-core', "~> 11", ">= 11.16.0"
+  # player.cmcd is public from 11.17.1.
+  s.dependency 'THEOplayerSDK-core', "~> 11", ">= 11.17.1"
   # OptiViewLensSDK is published in https://github.com/Dolby-OptiView/cocoapods-specs.
   s.dependency 'OptiViewLensSDK', "~> 1.0"
   s.dependency 'THEOplayer-Connector-Utilities', "~> " + theoplayer_connector_major_minor_version, ">= " + theoplayer_connector_version
