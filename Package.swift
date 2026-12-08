@@ -32,7 +32,7 @@ let package = Package(
         .package(name: "SwiftSubtitles", url: "https://github.com/dagronf/SwiftSubtitles.git", .exactItem("0.9.1")),
         .package(name: "ComScore", url: "https://github.com/comScore/Comscore-Swift-Package-Manager", "6.10.0"..<"6.11.0"),
         .package(name: "GoogleInteractiveMediaAds", url: "https://github.com/googleads/swift-package-manager-google-interactive-media-ads-ios", "3.18.0"..<"4.0.0"),
-        .package(url: "https://github.com/Dolby-OptiView/optiview-lens-sdk-swift", "0.7.0"..<"0.8.0"),
+        .package(url: "https://github.com/Dolby-OptiView/optiview-lens-sdk-swift", "1.0.0"..<"2.0.0"),
     ],
     targets: [
         .target(
