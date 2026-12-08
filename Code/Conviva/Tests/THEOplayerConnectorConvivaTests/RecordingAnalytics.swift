@@ -32,8 +32,6 @@ class RecordingStreamAnalytics: NSObject, CISStreamAnalyticsProtocol {
 final class RecordingVideoAnalytics: RecordingStreamAnalytics, CISVideoAnalyticsProtocol {
     private(set) var contentInfos: [[AnyHashable: Any]] = []
     private(set) var playbackRequested: [[AnyHashable: Any]?] = []
-    /// Number of recorded metrics at each `reportPlaybackRequested` call, to check what was reported after a session started.
-    private(set) var metricCountAtPlaybackRequested: [Int] = []
     private(set) var playbackEndedCount = 0
     private(set) var playbackFailed: [String] = []
     private(set) var playbackErrors: [(message: String, severity: ErrorSeverity)] = []
@@ -46,10 +44,7 @@ final class RecordingVideoAnalytics: RecordingStreamAnalytics, CISVideoAnalytics
     }
 
     func setContentInfo(_ contentInfo: [AnyHashable: Any]) { contentInfos.append(contentInfo) }
-    func reportPlaybackRequested(_ contentInfo: [AnyHashable: Any]?) {
-        playbackRequested.append(contentInfo)
-        metricCountAtPlaybackRequested.append(metrics.count)
-    }
+    func reportPlaybackRequested(_ contentInfo: [AnyHashable: Any]?) { playbackRequested.append(contentInfo) }
     func reportPlaybackEnded() { playbackEndedCount += 1 }
     func reportPlaybackFailed(_ errorMessage: String, contentInfo: [AnyHashable: Any]?) { playbackFailed.append(errorMessage) }
     func reportPlaybackError(_ errorMessage: String, errorSeverity severity: ErrorSeverity) { playbackErrors.append((errorMessage, severity)) }
