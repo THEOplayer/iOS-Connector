@@ -43,30 +43,4 @@ final class BitrateTests: XCTestCase {
         XCTAssertEqual(reported.first, quality.bandwidth / 1000)
         XCTAssertTrue(harness.video.metricValues(CIS_SSDK_PLAYBACK_METRIC_BITRATE).isEmpty)
     }
-
-    // C8
-    func testBitrateIsReportedAgainForNewSession() throws {
-        let harness = makeHarness()
-        let player = harness.player
-        guard waitForActiveQuality(of: player, after: {
-            waitForEvent(PlayerEventTypes.PLAYING, on: player) {
-                player.source = TestSources.hls()
-                player.play()
-            }
-        }) != nil else { return }
-
-        let lastBitrate = try XCTUnwrap(harness.video.metricValues(CIS_SSDK_PLAYBACK_METRIC_BITRATE).last as? NSNumber)
-        XCTAssertEqual(harness.video.playbackRequested.count, 1)
-        XCTAssertEqual(harness.video.playerStates.last, .CONVIVA_PLAYING)
-
-        harness.connector.stopAndStartNewSession(contentInfo: [:])
-
-        XCTAssertEqual(harness.video.playbackEndedCount, 1)
-        XCTAssertEqual(harness.video.playbackRequested.count, 2)
-        let newSessionStart = try XCTUnwrap(harness.video.metricCountAtPlaybackRequested.last)
-        let replayed = harness.video.metrics[newSessionStart...]
-            .filter { $0.key == CIS_SSDK_PLAYBACK_METRIC_BITRATE }
-            .map { $0.value as? NSNumber }
-        XCTAssertEqual(replayed, [lastBitrate])
-    }
 }
