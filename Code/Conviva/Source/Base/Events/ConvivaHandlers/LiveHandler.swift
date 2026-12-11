@@ -14,7 +14,7 @@ class LiveHandler: THEOConvivaSessionDelegate {
     private weak var endpoints: ConvivaEndpoints?
     private var isAtLiveEdge: Bool?
     private var playerObserver: DispatchObserver?
-    private var liveLatencyTimer: Timer?
+    private var liveLatencyTimer: DispatchSourceTimer?
 
     init(player: THEOplayer, endpoints: ConvivaEndpoints) {
         self.player = player
@@ -37,17 +37,25 @@ class LiveHandler: THEOConvivaSessionDelegate {
                 },
             ]
         )
-        self.liveLatencyTimer = Timer.scheduledTimer(withTimeInterval: Self.liveLatencyInterval, repeats: true) { [weak self] _ in
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + Self.liveLatencyInterval, repeating: Self.liveLatencyInterval)
+        timer.setEventHandler { [weak self] in
             self?.reportLiveLatency()
         }
+        timer.resume()
+        self.liveLatencyTimer = timer
         if !player.paused && player.readyState.rawValue >= ReadyState.HAVE_FUTURE_DATA.rawValue {
             self.updateLiveEdge()
         }
     }
 
     func onSessionEnded() {
+        self.stopReporting()
+    }
+
+    private func stopReporting() {
         self.playerObserver = nil
-        self.liveLatencyTimer?.invalidate()
+        self.liveLatencyTimer?.cancel()
         self.liveLatencyTimer = nil
         self.isAtLiveEdge = nil
     }
@@ -81,6 +89,6 @@ class LiveHandler: THEOConvivaSessionDelegate {
     }
 
     deinit {
-        self.liveLatencyTimer?.invalidate()
+        self.stopReporting()
     }
 }
