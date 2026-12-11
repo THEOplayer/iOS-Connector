@@ -35,6 +35,11 @@ final class LiveMetricsTests: XCTestCase {
         XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: .nan, now: now))
     }
 
+    func testLiveLatencyReportsNothingOutsideTheInt64Range() {
+        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: .infinity, now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: 1e20, now: now))
+    }
+
     func testIsAtLiveEdgeWithinTenSecondsOfTheLivePoint() {
         XCTAssertEqual(LiveMetrics.isAtLiveEdge(duration: .infinity, seekable: [TimeRange(start: 0, end: 104)], currentTime: 100, paused: false), true)
         XCTAssertEqual(LiveMetrics.isAtLiveEdge(duration: .infinity, seekable: [TimeRange(start: 0, end: 110)], currentTime: 100, paused: false), true)
@@ -52,5 +57,10 @@ final class LiveMetricsTests: XCTestCase {
         XCTAssertNil(LiveMetrics.isAtLiveEdge(duration: 600, seekable: [TimeRange(start: 0, end: 600)], currentTime: 100, paused: false))
         XCTAssertNil(LiveMetrics.isAtLiveEdge(duration: nil, seekable: [TimeRange(start: 0, end: 104)], currentTime: 100, paused: false))
         XCTAssertNil(LiveMetrics.isAtLiveEdge(duration: .infinity, seekable: [], currentTime: 100, paused: false))
+    }
+
+    func testIsAtLiveEdgeIsUnknownWhenTimingIsNotReady() {
+        XCTAssertNil(LiveMetrics.isAtLiveEdge(duration: .infinity, seekable: [TimeRange(start: 0, end: .nan)], currentTime: 100, paused: false))
+        XCTAssertNil(LiveMetrics.isAtLiveEdge(duration: .infinity, seekable: [TimeRange(start: 0, end: 104)], currentTime: .nan, paused: false))
     }
 }
