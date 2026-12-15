@@ -9,35 +9,28 @@ import THEOplayerSDK
 final class LiveMetricsTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_796_302_800)
 
-    func testLiveLatencyUsesPlayerLatencyInWholeMilliseconds() {
-        let latency = LiveMetrics.liveLatency(duration: .infinity, programDateTime: now.addingTimeInterval(-9), currentLatency: 8.2346, now: now)
-        XCTAssertEqual(latency, 8235)
-    }
-
-    func testLiveLatencyFallsBackToProgramDateTime() {
-        let latency = LiveMetrics.liveLatency(duration: .infinity, programDateTime: now.addingTimeInterval(-7.5), currentLatency: nil, now: now)
+    func testLiveLatencyIsTheWallClockMinusTheProgramDateTimeInWholeMilliseconds() {
+        let latency = LiveMetrics.liveLatency(duration: .infinity, programDateTime: now.addingTimeInterval(-7.5004), now: now)
         XCTAssertEqual(latency, 7500)
     }
 
     func testLiveLatencyReportsNothingForVodOrUnknownDuration() {
-        XCTAssertNil(LiveMetrics.liveLatency(duration: 600, programDateTime: now.addingTimeInterval(-7.5), currentLatency: nil, now: now))
-        XCTAssertNil(LiveMetrics.liveLatency(duration: nil, programDateTime: now.addingTimeInterval(-7.5), currentLatency: nil, now: now))
-        XCTAssertNil(LiveMetrics.liveLatency(duration: .nan, programDateTime: now.addingTimeInterval(-7.5), currentLatency: nil, now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: 600, programDateTime: now.addingTimeInterval(-7.5), now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: nil, programDateTime: now.addingTimeInterval(-7.5), now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: .nan, programDateTime: now.addingTimeInterval(-7.5), now: now))
     }
 
     func testLiveLatencyReportsNothingWithoutProgramDateTime() {
-        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: nil, currentLatency: 8, now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: nil, now: now))
     }
 
     func testLiveLatencyPassesInvalidLatenciesOnForTheConvivaSdkToReject() {
-        XCTAssertEqual(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: nil, now: now), 0)
-        XCTAssertEqual(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now.addingTimeInterval(2), currentLatency: nil, now: now), -2000)
-        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: .nan, now: now))
+        XCTAssertEqual(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, now: now), 0)
+        XCTAssertEqual(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now.addingTimeInterval(2), now: now), -2000)
     }
 
     func testLiveLatencyReportsNothingOutsideTheInt64Range() {
-        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: .infinity, now: now))
-        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: now, currentLatency: 1e20, now: now))
+        XCTAssertNil(LiveMetrics.liveLatency(duration: .infinity, programDateTime: .distantPast, now: Date(timeIntervalSince1970: 1e17)))
     }
 
     func testIsAtLiveEdgeWithinTenSecondsOfTheLivePoint() {

@@ -68,8 +68,7 @@ class LiveHandler: THEOConvivaSessionDelegate {
         guard let player, !self.isInClientSideAdBreak,
               let latency = LiveMetrics.liveLatency(
                 duration: player.duration,
-                programDateTime: player.currentProgramDateTime,
-                currentLatency: player.latency.currentLatency
+                programDateTime: player.currentProgramDateTime
               ) else { return }
         self.endpoints?.videoAnalytics.reportPlaybackMetric(CIS_SSDK_PLAYBACK_METRIC_LIVE_LATENCY, value: latency)
     }
