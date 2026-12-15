@@ -14,11 +14,14 @@ class LiveHandler: THEOConvivaSessionDelegate {
     private weak var endpoints: ConvivaEndpoints?
     private var isAtLiveEdge: Bool?
     private var playerObserver: DispatchObserver?
+    private var adsObserver: DispatchObserver?
+    private let isClientSideAdBreak: (AdBreak) -> Bool
     private var liveLatencyTimer: DispatchSourceTimer?
 
-    init(player: THEOplayer, endpoints: ConvivaEndpoints) {
+    init(player: THEOplayer, endpoints: ConvivaEndpoints, isClientSideAdBreak: @escaping (AdBreak) -> Bool = { $0.integration == .google_ima }) {
         self.player = player
         self.endpoints = endpoints
+        self.isClientSideAdBreak = isClientSideAdBreak
     }
 
     func onSessionStarted() {
@@ -34,6 +37,15 @@ class LiveHandler: THEOConvivaSessionDelegate {
                 player.addRemovableEventListener(type: PlayerEventTypes.SEEKED) { [weak self, weak player] _ in
                     guard let self, let player, !player.paused else { return }
                     self.updateLiveEdge()
+                },
+            ]
+        )
+        // Changes are ignored during a client-side ad break, so re-check once it ends.
+        self.adsObserver = .init(
+            dispatcher: player.ads,
+            eventListeners: [
+                player.ads.addRemovableEventListener(type: AdsEventTypes.AD_BREAK_END) { [weak self] _ in
+                    self?.updateLiveEdge(duringAdBreakEnd: true)
                 },
             ]
         )
@@ -55,13 +67,14 @@ class LiveHandler: THEOConvivaSessionDelegate {
 
     private func stopReporting() {
         self.playerObserver = nil
+        self.adsObserver = nil
         self.liveLatencyTimer?.cancel()
         self.liveLatencyTimer = nil
         self.isAtLiveEdge = nil
     }
 
     private var isInClientSideAdBreak: Bool {
-        self.player?.ads.currentAdBreak?.integration == .google_ima
+        self.player?.ads.currentAdBreak.map(self.isClientSideAdBreak) ?? false
     }
 
     private func reportLiveLatency() {
@@ -73,7 +86,7 @@ class LiveHandler: THEOConvivaSessionDelegate {
         self.endpoints?.videoAnalytics.reportPlaybackMetric(CIS_SSDK_PLAYBACK_METRIC_LIVE_LATENCY, value: latency)
     }
 
-    private func updateLiveEdge() {
+    private func updateLiveEdge(duringAdBreakEnd: Bool = false) {
         guard let player,
               let isAtLiveEdge = LiveMetrics.isAtLiveEdge(
                 duration: player.duration,
@@ -82,7 +95,7 @@ class LiveHandler: THEOConvivaSessionDelegate {
                 paused: player.paused
               ),
               isAtLiveEdge != self.isAtLiveEdge,
-              !self.isInClientSideAdBreak else { return }
+              duringAdBreakEnd || !self.isInClientSideAdBreak else { return }
         self.isAtLiveEdge = isAtLiveEdge
         self.endpoints?.videoAnalytics.reportPlaybackMetric(CIS_SSDK_PLAYBACK_METRIC_IS_AT_LIVE_EDGE, value: NSNumber(value: isAtLiveEdge))
     }
