@@ -31,7 +31,7 @@ struct THEOConvivaSession {
 class PlayerHandler {
     /// The endpoint to which all the events are sent
     private var currentConvivaSession = THEOConvivaSession()
-    private weak var sessionDelegate: THEOConvivaSessionDelegate?
+    weak var sessionDelegate: THEOConvivaSessionDelegate?
     private weak var endpoints: ConvivaEndpoints?
     private weak var storage: ConvivaStorage?
     private var playerState: PlayerState = .CONVIVA_UNKNOWN
