@@ -77,7 +77,7 @@ final class THEOplayerSideloadedSubtitleConnectorTests: XCTestCase {
         XCTAssertEqual(String(data: data, encoding: .utf8), RangeAwareURLProtocol.manifest)
     }
 
-    func testSanitizedManifestReloadsTransformCompletePlaylists() async throws {
+    func testSanitizedManifestRequestsTransformCompletePlaylists() async throws {
         let server = HttpServer()
         let masterManifest = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvideo.m3u8"
         let variantManifest = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10.000,\nsegment.ts\n#EXT-X-ENDLIST"
@@ -162,12 +162,11 @@ final class THEOplayerSideloadedSubtitleConnectorTests: XCTestCase {
         XCTAssertTrue(transformedVariantString.contains("#EXTINF:10.000"))
         XCTAssertTrue(transformedVariantString.contains(baseURL.appendingPathComponent("segment.ts").absoluteString))
 
-        for subtitleURL in [englishSubtitleURL, spanishSubtitleURL] {
-            let subtitleManifest = try XCTUnwrap(loader.handleSubtitles(subtitleURL))
-            let subtitleManifestString = String(decoding: subtitleManifest, as: UTF8.self)
-            XCTAssertTrue(subtitleManifestString.contains("#EXT-X-TARGETDURATION:10"))
-            XCTAssertTrue(subtitleManifestString.contains("#EXTINF:10.000"))
-            XCTAssertTrue(subtitleManifestString.contains(subtitleURL.absoluteString))
+        for subtitle in [englishSubtitle, spanishSubtitle] {
+            let subtitleManifest = try await subtitleLines(for: subtitle, in: transformedMasterString, with: loader)
+            XCTAssertTrue(subtitleManifest.contains("#EXT-X-TARGETDURATION:10"))
+            XCTAssertTrue(subtitleManifest.contains("#EXTINF:10.000"))
+            XCTAssertTrue(subtitleManifest.contains(subtitle.src.absoluteString))
         }
 
         let interceptedRanges = lock.withLock {

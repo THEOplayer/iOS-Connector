@@ -48,8 +48,11 @@ final class SubtitleURLEncodingTests: XCTestCase {
         let rewritten = try await intercept(master, type: .master, with: loader)
 
         for track in tracks {
-            XCTAssertTrue(rewritten.contains("URI=\"\(track.src.absoluteString)\""), track.src.absoluteString)
-            let (data, response) = try await URLSession.shared.data(from: try subtitleSegmentURL(for: track, with: loader))
+            let segmentURL = try await subtitleSegmentURL(for: track, in: rewritten, with: loader)
+            if track === space || track === signed {
+                XCTAssertEqual(segmentURL, track.src)
+            }
+            let (data, response) = try await URLSession.shared.data(from: segmentURL)
             XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
             XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\n\(track.srclang)\n"), track.src.absoluteString)
         }
