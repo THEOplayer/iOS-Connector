@@ -10,7 +10,7 @@ import AVFoundation
 @_spi(WebVTT) import THEOplayerSDK
 
 protocol SubtitlesSynchronizerDelegate: AnyObject {
-    func didUpdateTimestamp(timestamp: SSTextTrackDescription.WebVttTimestamp, forContentUrl contentUrl: String)
+    func didUpdateTimestamp(timestamp: SSTextTrackDescription.WebVttTimestamp, forTrack id: Int)
 }
 
 class SubtitlesSynchronizer {
@@ -31,7 +31,7 @@ class SubtitlesSynchronizer {
     private var trackSyncMap: [TrackID: SyncTask] = [:]
     weak var delegate: SubtitlesSynchronizerDelegate?
 
-    init?(player: THEOplayerSDK.THEOplayer?) {
+    init?(player: THEOplayerSDK.THEOplayer?, tracks: [THEOplayerSDK.TextTrackDescription]) {
         guard let theoplayer: THEOplayerSDK.THEOplayer = player else {
             return
         }
@@ -41,8 +41,8 @@ class SubtitlesSynchronizer {
         _ = theoplayer.textTracks.addEventListener(type: THEOplayerSDK.TextTrackListEventTypes.ADD_TRACK, listener: { [weak self, weak theoplayer] event in
             guard let textTrack: THEOplayerSDK.TextTrack = event.track as? THEOplayerSDK.TextTrack,
                   let welf = self,
-                  let textTrackDescriptions: [THEOplayerSDK.TextTrackDescription] = theoplayer?.source?.textTracks,
-                  let textTrackDescription: SSTextTrackDescription = textTrackDescriptions.first(where: { $0.label == textTrack.label }) as? SSTextTrackDescription,
+                  let trackID: Int = tracks.firstIndex(where: { $0.label == textTrack.label }),
+                  let textTrackDescription: SSTextTrackDescription = tracks[trackID] as? SSTextTrackDescription,
                   textTrackDescription.automaticTimestampSyncEnabled else {
                 return
             }
@@ -79,7 +79,7 @@ class SubtitlesSynchronizer {
 
                 let pts: String = .init(delta * 90000)
                 let localTime: String = textTrackDescription.vttTimestamp.localTime ?? "00:00:00.000"
-                self?.delegate?.didUpdateTimestamp(timestamp: .init(pts: pts, localTime: localTime), forContentUrl: textTrackDescription.src.absoluteString)
+                self?.delegate?.didUpdateTimestamp(timestamp: .init(pts: pts, localTime: localTime), forTrack: trackID)
 
                 welf.trackSyncMap[textTrack.label]?.status = .resolving
                 welf.trackSyncMap[textTrack.label]?.mode = mode

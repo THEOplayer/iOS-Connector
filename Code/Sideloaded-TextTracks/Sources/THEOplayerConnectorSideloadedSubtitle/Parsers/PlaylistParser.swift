@@ -7,75 +7,116 @@
 
 import Foundation
 
+/// Reads an HLS playlist, makes its URIs absolute and writes it back.
+/// A line that needs no change is written back as it was read.
 class PlaylistParser {
-    var manifestURL: URL
-    var manifestData: Data?
-    let request: URLRequest?
-    
-    init(url: URL, request: URLRequest?) {
+    /// The URL that the playlist was loaded from. Its URIs are resolved against this URL.
+    let manifestURL: URL
+    var lines: [HLSLine]
+    /// The variables that the playlist defines with `EXT-X-DEFINE`.
+    private(set) var variables: [String: String] = [:]
+
+    /// - Parameter imports: The variables of the master playlist, for `EXT-X-DEFINE:IMPORT`.
+    /// - Returns: nil if the data is not a playlist.
+    init?(data: Data, url: URL, imports: [String: String] = [:]) {
+        guard let manifest = String(data: data, encoding: .utf8) else { return nil }
+        self.lines = HLSLine.lines(of: manifest)
+        guard self.lines[0].text.contains(ManifestTags.ExtM3U.rawValue) else { return nil }
         self.manifestURL = url
-        self.manifestData = nil
-        self.request = request
+        self.defineVariables(imports: imports)
+        self.resolveURIs()
     }
-    
-    func loadManifest(_ headers: [String: String]? = nil) async -> Data? {
-        var request = URLRequest(url: self.manifestURL)
-        if let headers {
-            for header in headers {
-                request.setValue(header.value, forHTTPHeaderField: header.key)
-            }
-        }
-        if let (data, response) = try? await URLSession.shared.data(for: request) {
-            // Update the manifestUrl to the url received in the response (to pickup possible url redirect)
-            if let responseUrl = response.url {
-                self.manifestURL = responseUrl
-            }
-            if self.isValidManifest(data: data) {
-                self.manifestData = data
-                return data
+
+    var manifestData: Data {
+        Data(self.lines.map { $0.text + $0.ending }.joined().utf8)
+    }
+
+    /// A playlist with one segment that lasts the whole duration, for a sideloaded subtitle.
+    static func subtitlePlaylist(segmentURI: String, duration: Int) -> Data {
+        Data("""
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXT-X-TARGETDURATION:\(duration)
+        #EXTINF:\(String(format: "%.3f", Double(duration)))
+        \(segmentURI)
+        #EXT-X-ENDLIST
+        """.utf8)
+    }
+
+    /// Inserts lines before the line at an index, or at the end of the playlist.
+    func insert(_ texts: [String], before index: Int?) {
+        guard !texts.isEmpty else { return }
+        let ending = self.lines.first { !$0.ending.isEmpty }?.ending ?? "\n"
+        var index = index ?? self.lines.count
+        if index == self.lines.count {
+            // A playlist that ends with a line ending has an empty last line: the new lines go before it.
+            if self.lines[index - 1].text.isEmpty {
+                index -= 1
             } else {
-                return nil
+                self.lines[index - 1].ending = ending
             }
         }
-        return nil
+        self.lines.insert(contentsOf: texts.map { HLSLine(text: $0, ending: ending) }, at: index)
     }
-    
-    func isValidManifest(data: Data) -> Bool {
-        guard let manifestString = String(data: data, encoding: .utf8) else { return false }
-        let allLines = manifestString.components(separatedBy: "\n")
-        if allLines.count > 0 && allLines.first!.contains(ManifestTags.ExtM3U.rawValue) {
-            return true
-        }
-        return false
-    }
-    
-    func getFullURL(from path: String) -> URL? {
-        let uri = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !uri.isEmpty else { return nil }
 
-        if let url = URL(string: uri, relativeTo: self.manifestURL) {
-            return url.absoluteURL
+    private func defineVariables(imports: [String: String]) {
+        for line in self.lines where line.tag == ManifestTags.ExtXDefine.rawValue {
+            if let name = line.attribute(.name) {
+                self.variables[name] = line.attribute(.value)
+            } else if let name = line.attribute(.import) {
+                self.variables[name] = imports[name]
+            } else if let name = line.attribute(.queryParam) {
+                self.variables[name] = URLHandler.queryValue(name, in: self.manifestURL)
+            }
         }
-
-        // Before iOS 17, URL(string:) rejects invalid characters such as raw spaces.
-        // Escape only those and keep existing %XX escapes and URL delimiters as written.
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.insert(charactersIn: "%#[]")
-        guard let escaped = uri.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: escaped, relativeTo: self.manifestURL)?.absoluteURL
     }
-    
-    func updateRelativeUri(line: HLSLine) {
-        if let uri = line.uriParameter,
-           let fullURL = self.getFullURL(from: uri) {
-            line.updateUri(relativeUri: uri, absoluteUri: fullURL.absoluteString)
+
+    private func resolveURIs() {
+        // we need this to force-use the absoluteURL in any URI parameter in a line
+        // the reason for this behaviour is that AVPlayer will use the custom Scheme if relativeURL is provided
+        for index in self.lines.indices {
+            let line = self.lines[index]
+            if line.isURI {
+                let uri = line.text.trimmingCharacters(in: .whitespaces)
+                if let resolved = self.resolve(uri), resolved != uri {
+                    self.lines[index].text = resolved
+                }
+            } else if let tag = line.tag, tag != ManifestTags.ExtInf.rawValue {
+                for name in [HLSKeywords.uri, .serverUri, .assetUri, .assetList] {
+                    if let uri = line.attribute(name), let resolved = self.resolve(uri), resolved != uri {
+                        self.lines[index].setAttribute(name, to: resolved)
+                    }
+                }
+            }
         }
+    }
+
+    /// The absolute form of a URI of this playlist. Nil if it is blank or uses a variable that is not defined.
+    private func resolve(_ uri: String) -> String? {
+        var expanded = ""
+        var rest = Substring(uri)
+        while let reference = rest.range(of: "{$") {
+            guard let end = rest[reference.upperBound...].firstIndex(of: "}"),
+                  let value = self.variables[String(rest[reference.upperBound..<end])] else { return nil }
+            expanded += rest[..<reference.lowerBound] + value
+            rest = rest[rest.index(after: end)...]
+        }
+        return URLHandler.resolve(expanded + rest, relativeTo: self.manifestURL)
     }
 
     enum HLSKeywords: String {
         case uri = "URI"
+        case serverUri = "SERVER-URI"
+        case assetUri = "X-ASSET-URI"
+        case assetList = "X-ASSET-LIST"
         case type = "TYPE"
         case subtitles = "SUBTITLES"
         case groupId = "GROUP-ID"
+        case name = "NAME"
+        case value = "VALUE"
+        case `import` = "IMPORT"
+        case queryParam = "QUERYPARAM"
     }
 }

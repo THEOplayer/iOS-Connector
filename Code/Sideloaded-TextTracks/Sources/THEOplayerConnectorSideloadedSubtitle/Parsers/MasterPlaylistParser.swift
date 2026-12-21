@@ -9,85 +9,31 @@ import Foundation
 import THEOplayerSDK
 
 class MasterPlaylistParser: PlaylistParser {
-    var constructedManifestArray = [String]()
-    fileprivate var lastMediaLine: Int?
     fileprivate let subtitlesGroupId = "THEOsubs"
-    
-    func sideLoadSubtitles(subtitles: [TextTrackDescription]) async -> Data? {
-        let headers = request?.allHTTPHeaderFields
-        guard let _ = await self.loadManifest(headers) else { return nil }
-        self.parseManifest()
-        self.appendSubtitlesLines(subtitles: subtitles)
-        let constructed = self.constructedManifestArray.joined(separator: "\n")
-        if THEOplayerConnectorSideloadedSubtitle.SHOW_DEBUG_LOGS {
-            print("[AVSubtitlesLoader] MASTER: +++++++")
-            print(constructed)
-            print("[AVSubtitlesLoader] MASTER: ------")
-        }
-        return constructed.data(using: .utf8)
-    }
-    
-    fileprivate func parseManifest() {
-        guard let manifestData = self.manifestData, let manifestString = String(data: manifestData, encoding: .utf8) else {
-            #if DEBUG
-            print("ERROR parsing the Master playlist")
-            #endif
-            return
-        }
-        let allLines = manifestString.components(separatedBy: "\n")
-        var iterator = allLines.makeIterator()
-        while let lineString = iterator.next()?.trimmingCharacters(in: .whitespacesAndNewlines) {
-            let line = HLSLine(lineString: lineString)
-            // we need this to force-use the absoluteURL in any URI parameter in a line
-            // the reason for this behaviour is that AVPlayer will use the custom Scheme if relativeURL is provided
-            self.updateRelativeUri(line: line)
-            
-            switch line.tag {
-            case ManifestTags.ExtXMedia.rawValue:
-                if let type = line.paramsObject[HLSKeywords.type.rawValue] {
-                    switch type {
-                    case HLSKeywords.subtitles.rawValue:
-                        line.paramsObject[HLSKeywords.groupId.rawValue] = "\"\(self.subtitlesGroupId)\""
-                        self.lastMediaLine = self.constructedManifestArray.count
 
-                    default:
-                        break
-                    }
-                }
-                self.constructedManifestArray.append(line.joinLine())
-                
+    /// Puts every subtitle rendition in one group, adds the sideloaded tracks to it and makes every variant use it.
+    /// - Parameter subtitles: The sideloaded tracks, each with the ID that addresses its subtitle playlist.
+    func sideLoadSubtitles(subtitles: [(id: Int, track: TextTrackDescription)]) {
+        var lastMediaLine: Int?
+        for index in self.lines.indices {
+            switch self.lines[index].tag {
+            case ManifestTags.ExtXMedia.rawValue where self.lines[index].attribute(.type) == HLSKeywords.subtitles.rawValue:
+                self.lines[index].setAttribute(.groupId, to: self.subtitlesGroupId)
+                lastMediaLine = index
+
             case ManifestTags.ExtXStreamInf.rawValue:
-                line.paramsObject[HLSKeywords.subtitles.rawValue] = "\"\(self.subtitlesGroupId)\""
-                self.constructedManifestArray.append(line.joinLine())
-                if let nextLine = iterator.next()?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                    let variantURL = self.getVariantURLWithCustomScheme(from: nextLine)
-                    self.constructedManifestArray.append(variantURL)
-                }
-                
+                self.lines[index].setAttribute(.subtitles, to: self.subtitlesGroupId)
+
             default:
-                self.constructedManifestArray.append(line.joinLine())
+                break
             }
         }
-    }
-    
-    func appendSubtitlesLines(subtitles: [TextTrackDescription]) {
-        for subtitle in subtitles {
-            if let label = subtitle.label {
-                let defaultValue = subtitle.isDefault == true ? "YES" : "NO"
-                let subtitleLine = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"\(self.subtitlesGroupId)\",NAME=\"\(label)\",DEFAULT=\(defaultValue),URI=\"\(subtitle.src.absoluteString)\",LANGUAGE=\"\(subtitle.srclang)\""
-                if let linePosition = self.lastMediaLine {
-                    self.constructedManifestArray.insert("\(subtitleLine)", at: linePosition)
-                } else {
-                    self.constructedManifestArray.append("\(subtitleLine)")
-                }
-            }
+
+        let subtitleLines: [String] = subtitles.compactMap { id, subtitle in
+            guard let label = subtitle.label else { return nil }
+            let defaultValue = subtitle.isDefault == true ? "YES" : "NO"
+            return "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"\(self.subtitlesGroupId)\",NAME=\"\(label)\",DEFAULT=\(defaultValue),URI=\"\(URLHandler.subtitlePlaylistURI(forTrack: id))\",LANGUAGE=\"\(subtitle.srclang)\""
         }
-    }
-    
-    func getVariantURLWithCustomScheme(from path: String) -> String {
-        guard let variantURL = self.getFullURL(from: path) else {
-            return path.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return variantURL.absoluteString
+        self.insert(subtitleLines, before: lastMediaLine)
     }
 }

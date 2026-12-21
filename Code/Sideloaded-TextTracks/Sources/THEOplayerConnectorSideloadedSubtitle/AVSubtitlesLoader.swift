@@ -16,18 +16,20 @@ class AVSubtitlesLoader: NSObject {
         Self.instances.removeAll { $0._id == id }
     }
 
-    private let _subtitles: [TextTrackDescription]
-    private var subtitles: [TextTrackDescription] = []
+    /// The sideloaded tracks. The index of a track is its ID.
+    private let tracks: [TextTrackDescription]
+    /// The IDs of the tracks whose source could be loaded when the master manifest was last intercepted.
+    private var availableTrackIDs: [Int] = []
     private let transformer = SubtitlesTransformer()
     private let synchronizer: SubtitlesSynchronizer?
     private let _id: String
     private var variantTotalDuration: Double = 0
-    private var requestMap: [URL: URLRequest] = [:]
-    
+    private var masterVariables: [String: String] = [:]
+
     init(subtitles: [TextTrackDescription], id: String, player: THEOplayer? = nil) {
-        self._subtitles = subtitles
+        self.tracks = subtitles
         self._id = id
-        self.synchronizer = SubtitlesSynchronizer(player: player)
+        self.synchronizer = SubtitlesSynchronizer(player: player, tracks: subtitles)
         self.synchronizer?.delegate = self.transformer
 
         super.init()
@@ -43,96 +45,83 @@ class AVSubtitlesLoader: NSObject {
     }
     #endif
 
-    func handleMasterManifestRequest(_ url: URL, request: URLRequest?) async -> Data? {
-        let parser = MasterPlaylistParser(url: url, request: request)
-        guard let responseData = await parser.sideLoadSubtitles(subtitles: subtitles) else {
+    func handleMasterManifest(_ data: Data, url: URL) -> Data? {
+        guard let parser = MasterPlaylistParser(data: data, url: url) else {
             print("[AVSubtitlesLoader] ERROR: Couldn't find manifest data")
             return nil
         }
 
-        return responseData
+        self.masterVariables = parser.variables
+        parser.sideLoadSubtitles(subtitles: self.availableTrackIDs.map { (id: $0, track: self.tracks[$0]) })
+        let manifest = parser.manifestData
+        self.log(manifest, as: "MASTER")
+        return manifest
     }
-    
-    func handleVariantManifest(_ url: URL, request: URLRequest?) async -> Data? {
-        let parser = VariantPlaylistParser(url: url, request: request)
 
-        guard let playlist = await parser.parse(),
-           let responseData = playlist.manifestData else {
+    func handleVariantManifest(_ data: Data, url: URL) -> Data? {
+        guard let parser = VariantPlaylistParser(data: data, url: url, imports: self.masterVariables) else {
             print("[AVSubtitlesLoader] ERROR: Couldn't find variant data")
             return nil
         }
 
-        self.variantTotalDuration = playlist.totalPlayListDuration
-        return responseData
+        self.variantTotalDuration = parser.totalPlayListDuration
+        let manifest = parser.manifestData
+        self.log(manifest, as: "VARIANT")
+        return manifest
     }
 
     func handleSubtitles(_ url: URL) -> Data? {
-        guard let trackDescription: THEOplayerSDK.TextTrackDescription = self.findTrackDescription(by: url) else {
+        guard let id = URLHandler.trackID(fromSubtitleRequest: url),
+              self.availableTrackIDs.contains(id) else {
             return nil
         }
 
-        let subtitlem3u8 = self.getSubtitleManifest(for: url, trackDescription: trackDescription)
-        
-        if THEOplayerConnectorSideloadedSubtitle.SHOW_DEBUG_LOGS {
-            print("[AVSubtitlesLoader] SUBTITLE: +++++++")
-            print(subtitlem3u8)
-            print("[AVSubtitlesLoader] SUBTITLE: ------")
-        }
-
-        return subtitlem3u8.data(using: .utf8)
+        let subtitlem3u8 = self.getSubtitleManifest(forTrack: id)
+        self.log(subtitlem3u8, as: "SUBTITLE")
+        return subtitlem3u8
     }
-    
-    fileprivate func getSubtitleManifest(for originalURL: URL, trackDescription: THEOplayerSDK.TextTrackDescription) -> String {
+
+    fileprivate func getSubtitleManifest(forTrack id: Int) -> Data {
+        let trackDescription: THEOplayerSDK.TextTrackDescription = self.tracks[id]
         let format: THEOplayerSDK.TextTrackFormat = trackDescription.format ?? .WebVTT
         let timestamp: SSTextTrackDescription.WebVttTimestamp? = (trackDescription as? SSTextTrackDescription)?.vttTimestamp
         let autosync: Bool? = (trackDescription as? SSTextTrackDescription)?.automaticTimestampSyncEnabled
         let subtitlesMediaURL: String
         if (timestamp?.localTime == nil && timestamp?.pts == nil && format == .WebVTT && autosync != true) {
-            subtitlesMediaURL = originalURL.absoluteString
+            subtitlesMediaURL = trackDescription.src.absoluteString
         } else {
-            subtitlesMediaURL = self.transformer.composeTranformationUrl(with: originalURL.absoluteString, format: format, timestamp: timestamp)
+            subtitlesMediaURL = self.transformer.composeTranformationUrl(forTrack: id, contentUrl: trackDescription.src, format: format, timestamp: timestamp)
         }
-        
+
         // if the variantTotalDuration is equal to zero then we can use a higher number as AVPlayer is not expecting the EXACT duration but the MAXIMUM duration that the stream can reach
         let DEFAULT_DURATION = 604800 // Corresponds to a week in seconds, as AVPplayer didn't handle Int.max as a default value well.
         let subtitleSegmentDuration = self.variantTotalDuration == 0 ? DEFAULT_DURATION : Int(self.variantTotalDuration)
-        
-        return """
-        #EXTM3U
-        #EXT-X-VERSION:3
-        #EXT-X-MEDIA-SEQUENCE:0
-        #EXT-X-PLAYLIST-TYPE:VOD
-        #EXT-X-TARGETDURATION:\(Int(subtitleSegmentDuration))
-        #EXTINF:\(String(format: "%.3f", Double(subtitleSegmentDuration)))
-        \(subtitlesMediaURL)
-        #EXT-X-ENDLIST
-        """
+
+        return PlaylistParser.subtitlePlaylist(segmentURI: subtitlesMediaURL, duration: subtitleSegmentDuration)
     }
 
-    private func findTrackDescription(by subtitleURL: URL) -> THEOplayerSDK.TextTrackDescription? {
-        // find the track definition
-        guard let track: THEOplayerSDK.TextTrackDescription = self.subtitles.first(where: { subtitle in
-            return subtitle.src.absoluteString == subtitleURL.absoluteString
-        }) else {
-            return nil
+    private func log(_ manifest: Data, as name: String) {
+        if THEOplayerConnectorSideloadedSubtitle.SHOW_DEBUG_LOGS {
+            print("[AVSubtitlesLoader] \(name): +++++++")
+            print(String(decoding: manifest, as: UTF8.self))
+            print("[AVSubtitlesLoader] \(name): ------")
         }
-        return track
     }
 
     private func handleDestroyEvent() {
         Self.removeInstance(by: _id)
     }
 
-    private func validateSubtitles() async -> [TextTrackDescription] {
-        var validSubtitles: [TextTrackDescription] = []
-        for subtitle in _subtitles {
+    private func validateSubtitles() async -> [Int] {
+        var validTrackIDs: [Int] = []
+        for (id, subtitle) in tracks.enumerated() {
             if let (_, response) = try? await URLSession.shared.data(from: subtitle.src),
                let httpResponse = response as? HTTPURLResponse,
                200..<300 ~= httpResponse.statusCode {
-                validSubtitles.append(subtitle)
+                validTrackIDs.append(id)
             }
         }
-        return validSubtitles
+        return validTrackIDs
     }
 
     #if os(iOS)
@@ -150,8 +139,10 @@ extension AVSubtitlesLoader: MediaPlaylistInterceptor {
         var request = request
         request.setValue(nil, forHTTPHeaderField: "Range")
         request.setValue(nil, forHTTPHeaderField: "If-Range")
-        if let url = request.url {
-            requestMap[url] = request
+        // The subtitle playlist of a sideloaded track has no address of its own: request the subtitle itself.
+        if let id = request.url.flatMap(URLHandler.trackID(fromSubtitlePlaylist:)),
+           availableTrackIDs.contains(id) {
+            request.url = URLHandler.subtitleRequestURL(for: tracks[id].src, trackID: id)
         }
         return request
     }
@@ -167,27 +158,28 @@ extension AVSubtitlesLoader: MediaPlaylistInterceptor {
         if THEOplayerConnectorSideloadedSubtitle.SHOW_DEBUG_LOGS {
             print("[AVSubtitlesLoader] intercept url", url.absoluteString, self)
         }
-        let response = await interceptResponse(type: type, url: url, data: data)
-        if response == data {
+        let intercepted = await interceptResponse(type: type, url: url, response: response, data: data)
+        if intercepted == data {
             print("[AVSubtitlesLoader] keeping original response for url", url.absoluteString, self)
         }
-        return response
+        return intercepted
     }
 
-    private func interceptResponse(type: HlsPlaylistType, url: URL, data: Data) async -> Data {
+    private func interceptResponse(type: HlsPlaylistType, url: URL, response: URLResponse, data: Data) async -> Data {
+        // After a redirect, the manifest comes from another URL than the requested one.
+        let manifestURL = response.url ?? url
         switch type {
         case .master :
             // intercept the master manifest to append the subtitles
-            subtitles = await validateSubtitles()
-            if subtitles.isEmpty { return data }
-            return await self.handleMasterManifestRequest(url, request: requestMap[url]) ?? data
+            availableTrackIDs = await validateSubtitles()
+            if availableTrackIDs.isEmpty { return data }
+            return self.handleMasterManifest(data, url: manifestURL) ?? data
         case .video:
             // intercept the variant manifest to get the duration
-            if subtitles.isEmpty { return data }
-            return await self.handleVariantManifest(url, request: requestMap[url]) ?? data
+            if availableTrackIDs.isEmpty { return data }
+            return self.handleVariantManifest(data, url: manifestURL) ?? data
         case .subtitles:
             // intercept the subtitle request to respond with the HLS subtitle
-            if subtitles.isEmpty { return data }
             return self.handleSubtitles(url) ?? data
         default:
             break

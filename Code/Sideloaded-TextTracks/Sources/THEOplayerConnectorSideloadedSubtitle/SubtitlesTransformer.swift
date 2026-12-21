@@ -18,7 +18,7 @@ class SubtitlesTransformer {
     private static let PORT_RANGE: Range<in_port_t> = 8000..<49151
     private static let MAX_START_ATTEMPTS: Int = 10
     private var port: in_port_t
-    private var parametersMap: [String: Parameters] = [:]
+    private var parametersMap: [Int: Parameters] = [:]
 
     init() {
         self.port = .random(in: Self.PORT_RANGE)
@@ -27,7 +27,7 @@ class SubtitlesTransformer {
     }
 
     private struct Parameters {
-        let contentUrl: String
+        let contentUrl: URL
         let format: THEOplayerSDK.TextTrackFormat
         var timestamp: SSTextTrackDescription.WebVttTimestamp?
     }
@@ -39,32 +39,24 @@ class SubtitlesTransformer {
         return AVAudioSession.sharedInstance().isConnectedToAirplayDevice() ? (DeviceUtil.DEVICE_IP ?? defaultHost) : defaultHost
     }
 
-    func composeTranformationUrl(with subtitlesURL: String, format: THEOplayerSDK.TextTrackFormat, timestamp: SSTextTrackDescription.WebVttTimestamp?) -> String {
-        self.parametersMap[subtitlesURL] = Parameters(contentUrl: subtitlesURL, format: format, timestamp: timestamp)
-        var urlComps = URLComponents(string: "http://\(self.host):\(self.port)/\(SubtitlesTransformer.TRANSFORM_ROUTE)")!
+    func composeTranformationUrl(forTrack id: Int, contentUrl: URL, format: THEOplayerSDK.TextTrackFormat, timestamp: SSTextTrackDescription.WebVttTimestamp?) -> String {
+        self.parametersMap[id] = Parameters(contentUrl: contentUrl, format: format, timestamp: timestamp)
         let timestamp = String(Int(Date().timeIntervalSince1970 * 1000))
-        urlComps.queryItems = [URLQueryItem(name: "url", value: subtitlesURL), URLQueryItem(name: "t", value: timestamp)]
-        return urlComps.url?.absoluteString ?? subtitlesURL
+        return "http://\(self.host):\(self.port)/\(SubtitlesTransformer.TRANSFORM_ROUTE)?id=\(id)&t=\(timestamp)"
     }
 
     private func setupServerRoutes() {
         let handler: (HttpRequest) -> HttpResponse = { [weak self] req in
             // Always return with HttpResponse.ok to fail gracefully. Otherwise player will stall.
             guard let self = self,
-                  let subtitlesURLParam: String = req.queryParams.first(where: { $0.0 == "url" })?.1,
-                  let parameters: Parameters = self.parametersMap[subtitlesURLParam.removingPercentEncoding ?? subtitlesURLParam] else {
+                  let id: Int = req.queryParams.first(where: { $0.0 == "id" }).flatMap({ Int($0.1) }),
+                  let parameters: Parameters = self.parametersMap[id] else {
                 let errorMessage: String = "Missing subtitle content URL."
                 print("[AVSubtitlesLoader] ERROR: \(errorMessage)")
                 return HttpResponse.ok(.text(errorMessage))
             }
 
-            guard let contentUrl: URL = URL(string: parameters.contentUrl) else {
-                let errorMessage: String = "Missing subtitle content URL."
-                print("[AVSubtitlesLoader] ERROR: \(errorMessage)")
-                return HttpResponse.ok(.text(errorMessage))
-            }
-
-            let (data, err) = URLSession.shared.synchronousDataTask(urlrequest: URLRequest(url: contentUrl))
+            let (data, err) = URLSession.shared.synchronousDataTask(urlrequest: URLRequest(url: parameters.contentUrl))
             if let error: Error = err {
                 let errorMessage: String = "Missing subtitle content. Reason: \(error.localizedDescription)"
                 print("[AVSubtitlesLoader] ERROR: \(errorMessage)")
@@ -154,7 +146,7 @@ class SubtitlesTransformer {
 }
 
 extension SubtitlesTransformer: SubtitlesSynchronizerDelegate {
-    func didUpdateTimestamp(timestamp: SSTextTrackDescription.WebVttTimestamp, forContentUrl contentUrl: String) {
-        self.parametersMap[contentUrl]?.timestamp = timestamp
+    func didUpdateTimestamp(timestamp: SSTextTrackDescription.WebVttTimestamp, forTrack id: Int) {
+        self.parametersMap[id]?.timestamp = timestamp
     }
 }
