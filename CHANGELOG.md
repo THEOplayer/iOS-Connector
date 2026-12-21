@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed an issue where the Conviva connector reported `unknown` as the stream URL for THEOlive sources.
 - SideloadedSubtitle
   - Fixed an issue where sideloaded subtitles were not loaded when their URL contained percent-escaped characters, for example `%20` for a space or `%2B` in a signed token.
+  - Fixed an issue where the connector requested each playlist a second time, so sideloaded subtitles were missing when the playlist URL could be used only once.
+  - Fixed an issue where playlist lines that needed no change were rewritten, which could change the order of attributes, segment titles, signed URLs that contain `URI=`, and line endings.
+  - Fixed an issue where a segment title that contained digits could cut the variant playlist short or give the subtitle track a wrong duration.
+  - Fixed an issue where playlist URLs that mixed raw spaces and percent-escaped characters were escaped a second time.
+  - Fixed an issue where relative `SERVER-URI`, `X-ASSET-URI` and `X-ASSET-LIST` URLs were not made absolute, including when they contain HLS variables.
+  - Fixed an issue where a sideloaded subtitle was not loaded when its URL contained a fragment (`#`) or an IPv6 address.
+  - Fixed an issue where percent-escapes in subtitle text, for example `100%25`, were decoded for SRT subtitles and for subtitles with a timestamp or automatic synchronization.
 
 ## [11.0.8] - 2026-11-19
 
