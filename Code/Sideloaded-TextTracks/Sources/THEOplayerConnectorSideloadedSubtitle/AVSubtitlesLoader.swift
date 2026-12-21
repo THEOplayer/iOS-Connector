@@ -144,23 +144,6 @@ class AVSubtitlesLoader: NSObject {
     #endif
 }
 
-enum URLScheme: String {
-    case skd = "skd"
-    case https = "https"
-    case masterm3u8 = "interceptedm3u8" // master manifest
-    case subtitlesm3u8 = "subtitlesm3u8" // subtitle manifest
-    case subtitle = "subtitle" // subtitle data
-    case variantm3u8 = "variantm3u8" // variant manifest
-    
-    var name: String {
-        return self.rawValue
-    }
-    
-    var urlScheme: String {
-        return self.rawValue + "://"
-    }
-}
-
 extension AVSubtitlesLoader: MediaPlaylistInterceptor {
     func shouldInterceptPlaylistRequest(type: HlsPlaylistType) -> Bool { true }
     func didInterceptPlaylistRequest(type: HlsPlaylistType, request: URLRequest) async throws -> URLRequest {

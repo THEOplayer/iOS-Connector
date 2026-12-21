@@ -20,21 +20,5 @@ extension String {
             withTemplate: stop)
         return modifiedString.components(separatedBy: stop)
     }
-    
-    func replaceFirst(of pattern: String, with replacement: String) -> String {
-        if let range = self.range(of: pattern) {
-            return self.replacingCharacters(in: range, with: replacement)
-        } else {
-            return self
-        }
-    }
-    
-    func byConcatenatingScheme(scheme: URLScheme) -> String {
-        return scheme.urlScheme + self
-    }
-    
-    func byRemovingScheme(scheme: URLScheme) -> String? {
-        return self.replaceFirst(of: scheme.urlScheme, with: String())
-    }
 }
 
