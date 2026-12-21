@@ -71,7 +71,7 @@ class SubtitlesTransformer {
                 return HttpResponse.ok(.text(errorMessage))
             }
             guard let contentData: Data = data,
-                  let _contentString: String = String(data: contentData, encoding: .utf8)?.removingPercentEncoding ?? String(data: contentData, encoding: .utf8) else {
+                  let _contentString: String = String(data: contentData, encoding: .utf8) else {
                 let errorMessage: String = "Missing subtitle content. Reason: Failed to encode content string."
                 print("[AVSubtitlesLoader] ERROR: \(errorMessage)")
                 return HttpResponse.ok(.text(errorMessage))
