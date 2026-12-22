@@ -166,6 +166,76 @@ final class LiveDetectionTests: XCTestCase {
         XCTAssertEqual(analytics.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).first as? NSNumber, 120)
     }
 
+    func testRealPlayerDefersDurationThroughAdBreakEndUntilContentTick() throws {
+        let configuration = THEOplayerConfigurationBuilder()
+        configuration.autoIntegrations = false
+        let harness = makeHarness(configuration: configuration.build())
+        let player = harness.player
+        var registeredController: ClientSideAdIntegrationController?
+        player.ads.registerClientSideIntegration(integrationId: "conviva-preroll") {
+            registeredController = $0
+            return NoopClientSideAdHandler()
+        }
+        let controller = try XCTUnwrap(registeredController)
+        let playback = ControlledLinearPlayback()
+        try controller.startLinearAdBreak(options: .init(playback: playback))
+        defer { controller.endLinearAdBreak() }
+
+        let firstBreak = controller.createAdBreak(params: AdBreakInit(timeOffset: 0))
+        let lastBreak = controller.createAdBreak(params: AdBreakInit(timeOffset: 0))
+        let firstAd = controller.createAd(params: AdInit(type: "linear"), adBreak: firstBreak)
+        let lastAd = controller.createAd(params: AdInit(type: "linear"), adBreak: lastBreak)
+        controller.beginAd(ad: firstAd)
+
+        // Between custom breaks the SDK has an active ad but no current break.
+        let adDurationEvent = waitForEvent(PlayerEventTypes.DURATION_CHANGE, on: player, timeout: 2, after: {
+            let transition = player.ads.addEventListener(type: AdsEventTypes.AD_BREAK_END) { _ in
+                XCTAssertTrue(player.ads.playing)
+                XCTAssertNil(player.ads.currentAdBreak)
+                playback.duration = 10
+                playback.paused = false
+                controller.updateLinearAdBreak()
+            }
+            controller.beginAd(ad: lastAd)
+            player.ads.removeEventListener(type: AdsEventTypes.AD_BREAK_END, listener: transition)
+        })
+        XCTAssertEqual(adDurationEvent?.duration, 10)
+        XCTAssertEqual(harness.video.playbackRequested.count, 1)
+        XCTAssertTrue(harness.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).isEmpty)
+        XCTAssertTrue(harness.video.contentInfoValues(CIS_SSDK_METADATA_IS_LIVE).isEmpty)
+
+        controller.endAd(ad: firstAd)
+        let ended = waitForEvent(AdsEventTypes.AD_BREAK_END, on: player.ads, timeout: 2, afterAdForwarding: true, after: {
+            controller.endAd(ad: lastAd)
+        })
+        XCTAssertNotNil(ended)
+        XCTAssertFalse(player.ads.playing)
+        XCTAssertNil(player.ads.currentAdBreak)
+        XCTAssertEqual(harness.video.adBreakEndedCount, 2)
+
+        // Keep driving the SDK timeline without media; from here the ad controller is inactive.
+        let handoffDurationEvent = waitForEvent(PlayerEventTypes.DURATION_CHANGE, on: player, timeout: 2, after: {
+            playback.duration = 90
+            controller.updateLinearAdBreak()
+        })
+        XCTAssertEqual(handoffDurationEvent?.duration, 90)
+        XCTAssertTrue(harness.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).isEmpty)
+        XCTAssertTrue(harness.video.contentInfoValues(CIS_SSDK_METADATA_IS_LIVE).isEmpty)
+
+        let tick = waitForEvent(PlayerEventTypes.TIME_UPDATE, on: player, timeout: 2, matching: { event in
+            guard event.currentTime == 1 else { return false }
+            XCTAssertEqual(player.duration, 120)
+            XCTAssertEqual(harness.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).first as? NSNumber, 120)
+            XCTAssertEqual(harness.video.contentInfoValues(CIS_SSDK_METADATA_IS_LIVE).first as? NSNumber, false)
+            return true
+        }, after: {
+            playback.duration = 120
+            playback.currentTime = 1
+            controller.updateLinearAdBreak()
+        })
+        XCTAssertEqual(tick?.currentTime, 1)
+    }
+
     func testPrerollStartupWithLoadedSourceDoesNotReportAdMetadata() {
         let player = TestPlayerEventSource()
         _ = PlayerEventForwarder.forwardEvents(from: player, to: handler)
@@ -325,6 +395,27 @@ final class LiveDetectionTests: XCTestCase {
         XCTAssertTrue(reportedIsLive.allSatisfy { $0 == true })
         XCTAssertTrue(harness.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).isEmpty)
     }
+}
+
+private struct NoopClientSideAdHandler: ClientSideAdIntegrationHandler {
+    func schedule(adDescription: CustomAdDescription) async throws {}
+}
+
+@MainActor
+private final class ControlledLinearPlayback: LinearAdPlayback {
+    var currentTime: Double = 0
+    var duration: Double?
+    var paused = true
+    let ended = false
+    let readyState: ReadyState = .HAVE_ENOUGH_DATA
+    let error: Error? = nil
+    let videoWidth = 0
+    let videoHeight = 0
+    var volume: Float = 1
+    var muted = false
+
+    func play() { paused = false }
+    func pause() { paused = true }
 }
 
 private final class TestPlayerEventSource: PlayerEventSource {
