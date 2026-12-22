@@ -6,10 +6,22 @@ import THEOplayerSDK
 import THEOplayerConnectorUtilities
 import AVFoundation
 
+protocol PlayerEventSource: AnyObject, EventDispatcherProtocol {
+    var src: String? { get }
+    var playbackMetrics: (renderedFramerate: Double, droppedFrames: Int) { get }
+}
+
+extension THEOplayer: PlayerEventSource {
+    var playbackMetrics: (renderedFramerate: Double, droppedFrames: Int) {
+        (self.metrics.renderedFramerate, self.metrics.droppedVideoFrames)
+    }
+}
+
 /// A handle that registers basic playback listeners on a theoplayer and removes them on deinit
 class PlayerEventForwarder {
     private let playerObserver: DispatchObserver
     private let networkObserver: DispatchObserver
+    private let videoTrackObserver: DispatchObserver
     
     init(player: THEOplayer, handler: PlayerHandler) {
         self.playerObserver = .init(
@@ -25,9 +37,18 @@ class PlayerEventForwarder {
                 )
             ]
         )
+        self.videoTrackObserver = .init(
+            dispatcher: player.videoTracks,
+            eventListeners: [
+                player.videoTracks.addRemovableEventListener(type: VideoTrackListEventTypes.ADD_TRACK) { [weak player] event in
+                    guard let player else { return }
+                    handler.videoTrackAdded(event: event, player: player)
+                }
+            ]
+        )
     }
     
-    static func forwardEvents(from player: THEOplayer, to handler: PlayerHandler) -> [RemovableEventListenerProtocol] {
+    static func forwardEvents(from player: PlayerEventSource, to handler: PlayerHandler) -> [RemovableEventListenerProtocol] {
         [
             player.addRemovableEventListener(type: PlayerEventTypes.PAUSE, listener: handler.pause),
             player.addRemovableEventListener(type: PlayerEventTypes.PLAY, listener: handler.play),
@@ -42,24 +63,21 @@ class PlayerEventForwarder {
             player.addRemovableEventListener(type: PlayerEventTypes.ENCRYPTED, listener: handler.encrypted),
             player.addRemovableEventListener(type: PlayerEventTypes.CONTENT_PROTECTION_SUCCESS, listener: handler.contentProtectionSuccess),
 
-            player.addRemovableEventListener(type: PlayerEventTypes.TIME_UPDATE) {
+            player.addRemovableEventListener(type: PlayerEventTypes.TIME_UPDATE) { [weak player] event in
+                guard let player else { return }
+                let metrics = player.playbackMetrics
                 handler.timeUpdate(
-                    currentTimeInMilliseconds: $0.currentTimeInMilliseconds,
-                    renderedFramerate: NSNumber(value: Int(player.metrics.renderedFramerate.rounded())),
-                    droppedFrames: NSNumber(value: player.metrics.droppedVideoFrames)
+                    currentTimeInMilliseconds: event.currentTimeInMilliseconds,
+                    renderedFramerate: NSNumber(value: Int(metrics.renderedFramerate.rounded())),
+                    droppedFrames: NSNumber(value: metrics.droppedFrames)
                 )
             },
-            player.addRemovableEventListener(type: PlayerEventTypes.SOURCE_CHANGE) {
-                handler.sourceChange(event: $0, selectedSource: player.src)
+            player.addRemovableEventListener(type: PlayerEventTypes.SOURCE_CHANGE) { [weak player] event in
+                handler.sourceChange(event: event, selectedSource: player?.src)
             },
             player.addRemovableEventListener(type: PlayerEventTypes.ERROR) { errorEvent in
                 handler.error(event: errorEvent)
-            },
-
-            player.videoTracks.addRemovableEventListener(type: VideoTrackListEventTypes.ADD_TRACK) { [weak player] addTrackEvent in
-                guard let player else { return }
-                handler.videoTrackAdded(event: addTrackEvent, player: player)
             }
         ]
-    }    
+    }
 }
