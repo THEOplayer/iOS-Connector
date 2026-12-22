@@ -334,7 +334,7 @@ class PlayerHandler {
     }
 
     private func maybeReportPendingContentDuration(_ duration: Double?) {
-        guard let duration, !duration.isNaN else { return }
+        guard let duration, duration > 0 else { return }
         self.pendingContentDuration = nil
         self.reportContentDuration(duration, preserveConfiguredStreamType: true)
     }

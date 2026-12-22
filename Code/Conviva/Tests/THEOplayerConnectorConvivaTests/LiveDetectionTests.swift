@@ -55,6 +55,31 @@ final class LiveDetectionTests: XCTestCase {
         XCTAssertTrue(analytics.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).isEmpty)
     }
 
+    func testZeroDurationAfterPrerollAllowsLaterLiveDurationChange() {
+        handler.play(event: PlayEvent(currentTime: 0))
+        durationChange(10, adPlaying: true)
+        tick(duration: 0)
+        assertNoDerivedContentMetadata()
+
+        durationChange(0, adPlaying: false)
+        assertNoDerivedContentMetadata()
+
+        durationChange(.infinity, adPlaying: false)
+        XCTAssertEqual(analytics.video.contentInfoValues(CIS_SSDK_METADATA_IS_LIVE).first as? NSNumber, true)
+        XCTAssertTrue(analytics.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).isEmpty)
+    }
+
+    func testZeroContentTickAfterPrerollAllowsLaterFiniteTick() {
+        handler.play(event: PlayEvent(currentTime: 0))
+        durationChange(10, adPlaying: true)
+        tick(duration: 0)
+        assertNoDerivedContentMetadata()
+
+        tick(duration: 120)
+        XCTAssertEqual(analytics.video.contentInfoValues(CIS_SSDK_METADATA_IS_LIVE).first as? NSNumber, false)
+        XCTAssertEqual(analytics.video.contentInfoValues(CIS_SSDK_METADATA_DURATION).first as? NSNumber, 120)
+    }
+
     func testAdFreeDurationReportsWithPersistentIsLiveFalse() {
         handler = PlayerHandler(endpoints: endpoints, storage: storage, convivaMetadata: [CIS_SSDK_METADATA_IS_LIVE: false])
         handler.play(event: PlayEvent(currentTime: 0))
