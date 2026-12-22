@@ -8,10 +8,16 @@ import AVFoundation
 
 protocol PlayerEventSource: AnyObject, EventDispatcherProtocol {
     var src: String? { get }
+    var duration: Double? { get }
+    var adActivity: (playing: Bool, integration: AdIntegrationKind?) { get }
     var playbackMetrics: (renderedFramerate: Double, droppedFrames: Int) { get }
 }
 
 extension THEOplayer: PlayerEventSource {
+    var adActivity: (playing: Bool, integration: AdIntegrationKind?) {
+        (self.ads.playing, self.ads.currentAdBreak?.integration)
+    }
+
     var playbackMetrics: (renderedFramerate: Double, droppedFrames: Int) {
         (self.metrics.renderedFramerate, self.metrics.droppedVideoFrames)
     }
@@ -54,7 +60,14 @@ class PlayerEventForwarder {
             player.addRemovableEventListener(type: PlayerEventTypes.PLAY, listener: handler.play),
             player.addRemovableEventListener(type: PlayerEventTypes.SEEKING, listener: handler.seeking),
             player.addRemovableEventListener(type: PlayerEventTypes.SEEKED, listener: handler.seeked),
-            player.addRemovableEventListener(type: PlayerEventTypes.DURATION_CHANGE, listener: handler.durationChange),
+            player.addRemovableEventListener(type: PlayerEventTypes.DURATION_CHANGE) { [weak player] event in
+                guard let player else { return }
+                let ads = player.adActivity
+                handler.durationChange(
+                    event: event,
+                    isClientSideAdPlaying: Self.isClientSideAdPlaying(ads.playing, integration: ads.integration)
+                )
+            },
             player.addRemovableEventListener(type: PlayerEventTypes.WAITING, listener: handler.waiting),
             player.addRemovableEventListener(type: PlayerEventTypes.PLAYING, listener: handler.playing),
             player.addRemovableEventListener(type: PlayerEventTypes.ENDED, listener: handler.ended),
@@ -66,10 +79,13 @@ class PlayerEventForwarder {
             player.addRemovableEventListener(type: PlayerEventTypes.TIME_UPDATE) { [weak player] event in
                 guard let player else { return }
                 let metrics = player.playbackMetrics
+                let ads = player.adActivity
                 handler.timeUpdate(
                     currentTimeInMilliseconds: event.currentTimeInMilliseconds,
                     renderedFramerate: NSNumber(value: Int(metrics.renderedFramerate.rounded())),
-                    droppedFrames: NSNumber(value: metrics.droppedFrames)
+                    droppedFrames: NSNumber(value: metrics.droppedFrames),
+                    duration: player.duration,
+                    isClientSideAdPlaying: Self.isClientSideAdPlaying(ads.playing, integration: ads.integration)
                 )
             },
             player.addRemovableEventListener(type: PlayerEventTypes.SOURCE_CHANGE) { [weak player] event in
@@ -79,5 +95,9 @@ class PlayerEventForwarder {
                 handler.error(event: errorEvent)
             }
         ]
+    }
+
+    static func isClientSideAdPlaying(_ playing: Bool, integration: AdIntegrationKind?) -> Bool {
+        playing && (integration == nil || integration == .google_ima)
     }
 }

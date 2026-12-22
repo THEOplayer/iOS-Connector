@@ -38,6 +38,12 @@ class PlayerHandler {
     
     private var unreportedEncodingType: String?
     private var encodingTypeIsPending = false
+    private enum PendingContentDuration {
+        case contentTick
+        case validDuration
+    }
+
+    private var pendingContentDuration: PendingContentDuration?
         
     init(endpoints: ConvivaEndpoints, storage: ConvivaStorage, convivaMetadata: [String:Any]) {
         self.endpoints = endpoints
@@ -62,6 +68,7 @@ class PlayerHandler {
     
     func maybeReportPlaybackEnded() {
         log("handling maybeReportPlaybackEnded")
+        self.pendingContentDuration = nil
         if self.currentConvivaSession.started {
             // end session on conviva
             self.endpoints?.videoAnalytics.reportPlaybackEnded()
@@ -94,6 +101,7 @@ class PlayerHandler {
     
     func reportPlaybackFailed(message: String) {
         log("handling reportPlaybackFailed")
+        self.pendingContentDuration = nil
         self.endpoints?.videoAnalytics.reportPlaybackFailed(message, contentInfo: nil)
     }
     
@@ -136,7 +144,14 @@ class PlayerHandler {
         self.reportPlayerState()
     }
     
-    func timeUpdate(currentTimeInMilliseconds: NSNumber, renderedFramerate: NSNumber, droppedFrames: NSNumber) {
+    func timeUpdate(currentTimeInMilliseconds: NSNumber, renderedFramerate: NSNumber, droppedFrames: NSNumber, duration: Double?, isClientSideAdPlaying: Bool) {
+        if isClientSideAdPlaying {
+            self.pendingContentDuration = .contentTick
+        } else if self.pendingContentDuration != nil && self.currentConvivaSession.started {
+            self.pendingContentDuration = .validDuration
+            self.maybeReportPendingContentDuration(duration)
+        }
+
         //log("handling timeUpdate")
         //log("videoAnalytics.reportPlaybackMetric [CIS_SSDK_PLAYBACK_METRIC_PLAY_HEAD_TIME : \(currentTimeInMilliseconds)]")
         //log("videoAnalytics.reportPlaybackMetric [CIS_SSDK_PLAYBACK_METRIC_RENDERED_FRAMERATE : \(renderedFramerate)]")
@@ -181,6 +196,8 @@ class PlayerHandler {
             
             // reset the local convivaSession data
             self.currentConvivaSession = THEOConvivaSession()
+        } else {
+            self.pendingContentDuration = nil
         }
     }
     
@@ -228,6 +245,7 @@ class PlayerHandler {
     
     func sourceChange(event: SourceChangeEvent, selectedSource: String?) {
         log("handling sourceChange")
+        self.pendingContentDuration = nil
         // end the session for the previous source
         if self.currentConvivaSession.source != nil,
            self.currentConvivaSession.source?.description != event.source {
@@ -299,16 +317,41 @@ class PlayerHandler {
         return metadata
     }
     
-    func durationChange(event: DurationChangeEvent) {
+    func durationChange(event: DurationChangeEvent, isClientSideAdPlaying: Bool) {
         log("handling durationChange")
+        if isClientSideAdPlaying {
+            self.pendingContentDuration = .contentTick
+            return
+        }
+        switch self.pendingContentDuration {
+        case .contentTick:
+            break
+        case .validDuration:
+            self.maybeReportPendingContentDuration(event.duration)
+        case nil:
+            self.reportContentDuration(event.duration)
+        }
+    }
+
+    private func maybeReportPendingContentDuration(_ duration: Double?) {
+        guard let duration, !duration.isNaN else { return }
+        self.pendingContentDuration = nil
+        self.reportContentDuration(duration, preserveConfiguredStreamType: true)
+    }
+
+    private func reportContentDuration(_ duration: Double?, preserveConfiguredStreamType: Bool = false) {
         var metadata: [String: Any] = [:]
         if let storage = self.storage,
-           !storage.hasMetadataEntryForKey(CIS_SSDK_METADATA_IS_LIVE) {
-            if let duration = event.duration, !duration.isNaN {
-                if duration.isInfinite {
-                    metadata[CIS_SSDK_METADATA_IS_LIVE] = NSNumber(value: true)
-                } else {
-                    metadata[CIS_SSDK_METADATA_IS_LIVE] = NSNumber(value: false)
+           !storage.hasMetadataEntryForKey(CIS_SSDK_METADATA_IS_LIVE),
+           let duration, !duration.isNaN {
+            if preserveConfiguredStreamType, let streamType = storage.persistentMetadata[CIS_SSDK_METADATA_IS_LIVE] {
+                metadata[CIS_SSDK_METADATA_IS_LIVE] = streamType
+                if (streamType as? NSNumber)?.boolValue == false, duration.isFinite {
+                    metadata[CIS_SSDK_METADATA_DURATION] = NSNumber(value: duration)
+                }
+            } else {
+                metadata[CIS_SSDK_METADATA_IS_LIVE] = NSNumber(value: duration.isInfinite)
+                if duration.isFinite {
                     metadata[CIS_SSDK_METADATA_DURATION] = NSNumber(value: duration)
                 }
             }
