@@ -26,13 +26,14 @@ struct THEOliveDemoEndpoint: Decodable {
 
 /// A real player with a `ConvivaConnector` that reports to a `RecordingAnalytics`.
 final class ConvivaHarness {
-    let player = THEOplayer(with: nil)
+    let player: THEOplayer
     let analytics = RecordingAnalytics()
     let connector: ConvivaConnector
     var video: RecordingVideoAnalytics { analytics.video }
     var ad: RecordingAdAnalytics { analytics.ad }
 
-    init(convivaMetadata: [String: Any] = [:]) {
+    init(convivaMetadata: [String: Any] = [:], configuration: THEOplayerConfiguration? = nil) {
+        player = THEOplayer(with: nil, configuration: configuration)
         connector = ConvivaConnector(conviva: ConvivaEndpoints(analytics: analytics), player: player, convivaMetadata: convivaMetadata)
     }
 
@@ -60,8 +61,8 @@ struct MockAdBreak: AdBreak {
 }
 
 extension XCTestCase {
-    func makeHarness(convivaMetadata: [String: Any] = [:]) -> ConvivaHarness {
-        let harness = ConvivaHarness(convivaMetadata: convivaMetadata)
+    func makeHarness(convivaMetadata: [String: Any] = [:], configuration: THEOplayerConfiguration? = nil) -> ConvivaHarness {
+        let harness = ConvivaHarness(convivaMetadata: convivaMetadata, configuration: configuration)
         addTeardownBlock {
             harness.connector.destroy()
             harness.player.stop()

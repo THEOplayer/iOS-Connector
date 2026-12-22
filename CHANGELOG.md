@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Conviva
   - Fixed an issue where failed OptiView Ads ad breaks were reported to Conviva without an ad position.
   - Fixed an issue where the Conviva connector reported `unknown` as the stream URL for THEOlive sources.
+  - Fixed an issue where the duration of a Google IMA preroll ad was reported to Conviva as the content length.
+  - Fixed an issue where live content played after a Google IMA preroll ad was reported to Conviva as VOD when autoplay is disabled.
 - SideloadedSubtitle
   - Fixed an issue where sideloaded subtitles were not loaded when their URL contained percent-escaped characters, for example `%20` for a space or `%2B` in a signed token.
 
